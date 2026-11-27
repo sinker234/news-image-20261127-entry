@@ -1,51 +1,58 @@
-"""Ship the committed front-page image to the grader output directory.
+#!/usr/bin/env python3
+"""Grader entry point (stdlib only — the scoring container is stock
+python:3.13-slim with no third-party packages).
 
-Stdlib only: the grading harness runs this file with `python3 -P -s`,
-so it must not import Pillow, must not touch the network, and must only
-use the standard library. It copies entry.png (which lives next to this
-file) into $MAKEFUN_OUTPUT_DIR/entry.png and verifies the copy
-byte-for-byte before reporting success.
+Copies the pre-rendered entry.png into the output directory and
+verifies the copy byte-for-byte. No rendering happens here.
+
+Usage: python3 main.py [output_dir]   (default: output)
 """
-
 import hashlib
 import os
 import shutil
 import sys
 
-IMAGE_NAME = "entry.png"
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
-def _digest(path):
-    hasher = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 16), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
-
-
-def main(argv):
-    del argv  # no command-line arguments are used
+def main():
     here = os.path.dirname(os.path.abspath(__file__))
-    source = os.path.join(here, IMAGE_NAME)
-    target_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "")
-    if not target_dir:
-        print("MAKEFUN_OUTPUT_DIR is not set", file=sys.stderr)
-        return 2
-    if not os.path.isfile(source):
-        print("missing source image: " + source, file=sys.stderr)
-        return 2
-    os.makedirs(target_dir, exist_ok=True)
-    target = os.path.join(target_dir, IMAGE_NAME)
-    shutil.copyfile(source, target)
-    before = _digest(source)
-    after = _digest(target)
-    size = os.path.getsize(target)
-    if before != after:
-        print("copy mismatch: " + before + " != " + after, file=sys.stderr)
+    src = os.path.join(here, "entry.png")
+    out_dir = sys.argv[1] if len(sys.argv) > 1 else "output"
+    if not os.path.isabs(out_dir):
+        out_dir = os.path.join(os.getcwd(), out_dir)
+    os.makedirs(out_dir, exist_ok=True)
+    dst = os.path.join(out_dir, "entry.png")
+
+    if not os.path.isfile(src):
+        print("ERROR: entry.png missing next to main.py", file=sys.stderr)
         return 1
-    print("copied " + IMAGE_NAME + " (" + str(size) + " bytes) sha256=" + after)
+    shutil.copyfile(src, dst)
+
+    src_hash = sha256_of(src)
+    dst_hash = sha256_of(dst)
+    size = os.path.getsize(dst)
+    if src_hash != dst_hash:
+        print("ERROR: copy verification failed (hash mismatch)", file=sys.stderr)
+        return 1
+    if size < 50000:
+        print(f"ERROR: entry.png suspiciously small ({size} bytes)",
+              file=sys.stderr)
+        return 1
+    with open(dst, "rb") as f:
+        magic = f.read(8)
+    if magic != b"\x89PNG\r\n\x1a\n":
+        print("ERROR: output is not a PNG", file=sys.stderr)
+        return 1
+    print(f"OK entry.png sha256={dst_hash} size={size}")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    sys.exit(main())
